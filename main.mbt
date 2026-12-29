@@ -595,7 +595,7 @@ async fn run(
 }
 
 ///|
-async fn main {
+fn main {
   try {
     let cli = @argparse.Command(
       "embed",
