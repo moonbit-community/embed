@@ -46,12 +46,8 @@ jobs:
           moon test --release --target wasm -j 1
           moon test --release --target native -j 1
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-
       - name: Test generated bundles
-        run: python tests/test_cli.py
+        run: moon run --target wasm tests/test_cli.mbtx
 
       - name: Build WASM package
         run: moon build --target wasm --release

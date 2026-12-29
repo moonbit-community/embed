@@ -1,0 +1,186 @@
+----
+import {
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+async fn find_repo_root() -> @path.Path {
+  if @fs.exists("moon.mod") {
+    @path.Path(@fs.realpath("."))
+  } else if @fs.exists("../moon.mod") {
+    @path.Path(@fs.realpath(".."))
+  } else {
+    fail("could not locate repository root (moon.mod not found)")
+  }
+}
+
+///|
+fn random_hex(len : Int32) -> String {
+  let buf = StringBuilder()
+  match @env.rand(len) {
+    Some(bytes) =>
+      for byte in bytes {
+        buf.write_string(byte.to_hex())
+      }
+    None => buf.write_string("0")
+  }
+  buf.to_string()
+}
+
+///|
+async fn make_temp_dir(parent : @path.Path, prefix : String) -> @path.Path {
+  let now = @env.now().to_string(radix=16)
+  for attempt in 0..<1000 {
+    let suffix = random_hex(4)
+    let candidate = parent / "\{prefix}\{now}-\{suffix}-\{attempt}"
+    if !@fs.exists(candidate.to_string()) {
+      @fs.mkdir(candidate.to_string())
+      return candidate
+    }
+  }
+  fail("failed to create temporary directory under \{parent}")
+}
+
+///|
+async fn run_cmd(cmd : String, args : Array[String], cwd~ : @path.Path) -> Unit {
+  ignore(
+    @process.run(cmd, args, cwd=cwd.to_string(), accepted_exit_code=code => {
+      code == 0
+    }),
+  )
+}
+
+///|
+async fn run_cli(
+  cli_cmd : String,
+  base_args : Array[String],
+  extra_args : Array[String],
+  cwd~ : @path.Path,
+) -> Unit {
+  let args = [..base_args, ..extra_args]
+  run_cmd(cli_cmd, args, cwd~)
+}
+
+///|
+fn main {
+  let cli = @argparse.Command(
+    "test_cli",
+    about="Generate fixtures with the CLI and test their values in a fresh module.",
+    options=[
+      OptionArg(
+        "package",
+        about="Test a published moonx package instead of local source",
+      ),
+    ],
+  )
+  let matches = cli.parse()
+  let (cli_cmd, cli_args) = match matches.values.get("package") {
+    Some([pkg, ..]) => ("moonx", [pkg])
+    _ => ("moon", ["run", "--target", "wasm", ".", "--"])
+  }
+  let root = find_repo_root()
+  let build_dir = root / "_build"
+  @fs.mkdir(build_dir.to_string(), recursive=true, allow_existing=true)
+  let temp = make_temp_dir(build_dir, "embed-cli-")
+  defer @fs.remove(temp.to_string(), recursive=true, allow_missing=true)
+  let fixtures = temp / "fixtures"
+  @fs.mkdir((fixtures / "nested").to_string(), recursive=true)
+  @fs.mkdir((fixtures / "cache").to_string(), recursive=true)
+  @fs.write_text(
+    (fixtures / "readme.md").to_string(),
+    "Hello, MoonBit!\n你好\n",
+  )
+  @fs.write_text((fixtures / ".hidden").to_string(), "included")
+  @fs.write_binary(
+    (fixtures / "nested" / "data.bin").to_string(),
+    ([0xFF, 0x00, 0xAA] : Bytes),
+  )
+  @fs.write_text((fixtures / "cache" / "ignore.txt").to_string(), "skip")
+  @fs.write_text((fixtures / "skip.txt").to_string(), "skip")
+  let consumer = temp / "consumer"
+  // Output inside the input directory must not embed itself on regeneration.
+  let bundle = fixtures / "bundle.mbt"
+  for _ in 0..<2 {
+    run_cli(
+      cli_cmd,
+      cli_args,
+      [
+        fixtures.to_string(),
+        "-o",
+        bundle.to_string(),
+        "--prune",
+        "cache",
+        "-p",
+        "skip.txt",
+      ],
+      cwd=root,
+    )
+  }
+  let generated = @fs.read_text(bundle.to_string())
+  guard !generated.contains("ignore_txt") && !generated.contains("skip_txt") else {
+    fail("pruned files were unexpectedly embedded in \{bundle}")
+  }
+  guard !generated.contains("bundle_mbt") else {
+    fail("output bundle file was unexpectedly embedded in \{bundle}")
+  }
+  @fs.mkdir(consumer.to_string(), recursive=true)
+  @fs.write_text((consumer / "bundle.mbt").to_string(), generated)
+  @fs.write_text(
+    (consumer / "moon.mod").to_string(),
+    "name = \"test/embed_consumer\"\n",
+  )
+  @fs.write_text((consumer / "moon.pkg").to_string(), "")
+  run_cli(
+    cli_cmd,
+    cli_args,
+    [
+      (fixtures / "readme.md").to_string(),
+      "-o",
+      (consumer / "single" / "data.mbt").to_string(),
+    ],
+    cwd=root,
+  )
+  @fs.write_text((consumer / "single" / "moon.pkg").to_string(), "")
+  run_cli(
+    cli_cmd,
+    cli_args,
+    [
+      (fixtures / "nested" / "data.bin").to_string(),
+      "-o",
+      (consumer / "binary" / "data.mbt").to_string(),
+    ],
+    cwd=root,
+  )
+  @fs.write_text((consumer / "binary" / "moon.pkg").to_string(), "")
+  @fs.write_text(
+    (consumer / "single" / "values_wbtest.mbt").to_string(),
+    "test { assert_eq(readme_md, \"Hello, MoonBit!\\n你好\\n\") }\n",
+  )
+  @fs.write_text(
+    (consumer / "binary" / "values_wbtest.mbt").to_string(),
+    "test { assert_eq(data_bin, ([0xFF, 0x00, 0xAA] : Bytes)) }\n",
+  )
+  @fs.write_text(
+    (consumer / "values_wbtest.mbt").to_string(),
+    (
+      #|///|
+      #|test "embedded values survive code generation" {
+      #|  assert_eq(fixtures.readme_md, "Hello, MoonBit!\n你好\n")
+      #|  assert_eq(fixtures.hidden, "included")
+      #|  assert_eq(fixtures.nested.data_bin, ([0xFF, 0x00, 0xAA] : Bytes))
+      #|}
+      #|
+    ),
+  )
+  run_cmd("moon", ["test", "--target", "wasm", "--deny-warn"], cwd=consumer)
+  run_cmd(
+    "moon",
+    ["test", "--target", "native", "--release", "--deny-warn"],
+    cwd=consumer,
+  )
+}

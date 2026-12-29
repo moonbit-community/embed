@@ -84,7 +84,7 @@ for the full CLI usage.
 
 ## Development
 
-Use the latest stable MoonBit toolchain and Python 3.10 or newer:
+Use the latest stable MoonBit toolchain:
 
 ```sh
 moon update
@@ -94,7 +94,7 @@ moon check --target wasm --warn-list +73+79 --deny-warn
 moon check --target native --warn-list +73+79 --deny-warn
 moon test --target wasm -j 1
 moon test --target native -j 1
-python3 tests/test_cli.py
+moon run --target wasm tests/test_cli.mbtx
 ```
 
 The CLI test generates single-file and directory bundles, then compiles and tests
