@@ -1,8 +1,9 @@
 import {
   "moonbitlang/core/argparse",
-  "moonbitlang/async/fs",
-  "moonbitlang/async/os_error",
-  "moonbitlang/async/stdio",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/x/path",
 }
 
@@ -11,5 +12,5 @@ supported_targets = "wasm+native"
 pkgtype(kind: "executable")
 
 import {
-  "moonbitlang/async",
+  "moonbitlang/core/async",
 } for "wbtest"
