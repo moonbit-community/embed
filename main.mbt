@@ -14,7 +14,7 @@ fn[A] exit_process(code : Int32) -> A {
 
 ///|
 async fn[A] die(message : String) -> A {
-  @stdio.stderr.write("error: \{message}\n") catch {
+  @stdio.stderr.text.write("error: \{message}\n") catch {
     _ => ()
   }
   exit_process(1)
@@ -245,7 +245,7 @@ async fn ensure_dir(path : String) -> Unit {
     return
   }
   @fs.mkdir(normalized, recursive=true) catch {
-    @os_error.OSError(_) as err if err.is_EEXIST() => {
+    @os_error.OsError(AlreadyExists, ..) => {
       let dir = @fs.opendir(normalized)
       dir.close()
     }
@@ -270,12 +270,11 @@ fn bytes_has_nul(bytes : Bytes) -> Bool {
 
 ///|
 async fn read_embedded_content(path : String) -> EmbeddedContent {
-  let data = @fs.read_file(path)
-  let bytes = data.binary()
+  let bytes = @fs.read_binary(path)
   if bytes_has_nul(bytes) {
     Binary(bytes)
   } else {
-    Text(data.text()) catch {
+    Text(@utf8.decode(bytes)) catch {
       _ => Binary(bytes)
     }
   }
@@ -584,13 +583,13 @@ async fn run(
   ensure_output_parent_dir(output_path) catch {
     err => die("failed to create output directory for \{output_path}: \{err}")
   }
-  @fs.write_file(output_path, content, create_mode=CreateOrTruncate) catch {
+  @fs.write_text(output_path, content, create_mode=CreateOrTruncate) catch {
     err => die("failed to write output \{output_path}: \{err}")
   }
-  @stdio.stdout.write(
+  @stdio.stdout.text.write(
     "wrote \{output_path} with \{count_label(count_bundle_files(bundle))}\n",
   ) catch {
-    err => die("failed to write stdout: \{err}")
+    err => die("failed to write stdout: \{(err : Error)}")
   }
 }
 
@@ -632,7 +631,7 @@ fn main {
     run(input, output_path, prune_paths)
   } catch {
     err => {
-      @stdio.stdout.write("\{err}\n") catch {
+      @stdio.stdout.text.write("\{err}\n") catch {
         _ => ()
       }
       exit_process(2)

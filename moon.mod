@@ -18,5 +18,4 @@ supported_targets = "wasm+native"
 
 import {
   "moonbitlang/x@0.5.9",
-  "moonbitlang/async@0.22.10",
 }

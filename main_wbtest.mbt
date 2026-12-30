@@ -19,11 +19,11 @@ test "prune paths match normalized relative paths" {
 async test "ensure output parent dir creates nested directories" {
   let root = "_tmp_embed_parent_test"
   if @fs.exists(root) {
-    @fs.rmdir(root, recursive=true)
+    @fs.remove(root, recursive=true)
   }
   ensure_output_parent_dir("\{root}/a/b/files.mbt")
   assert_true(@fs.kind("\{root}/a/b") is Directory)
-  @fs.rmdir(root, recursive=true)
+  @fs.remove(root, recursive=true)
 }
 
 ///|
@@ -32,10 +32,10 @@ async test "ensure output parent dir rejects file parent" {
   if @fs.exists(root) {
     @fs.remove(root)
   }
-  @fs.write_file(root, "not a dir", create_mode=CreateOrTruncate)
+  @fs.write_text(root, "not a dir", create_mode=CreateOrTruncate)
   let mut failed = false
   ensure_output_parent_dir("\{root}/files.mbt") catch {
-    @os_error.OSError(_) as err if err.is_ENOTDIR() => failed = true
+    @os_error.OsError(NotDirectory, ..) => failed = true
     err => raise err
   }
   assert_true(failed)
